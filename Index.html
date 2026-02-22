@@ -1,0 +1,796 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Piloto - Control Gasolinera</title>
+  <style>
+    :root { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial; }
+    body { margin: 14px; background:#f6f7f8; color:#111; }
+    h1 { font-size: 18px; margin: 0 0 10px; }
+    h2 { font-size: 16px; margin: 18px 0 8px; }
+    .card { background:#fff; border:1px solid #e6e6e6; border-radius:10px; padding:12px; margin:10px 0; }
+    .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+    label { font-size: 13px; }
+    input[type="number"], input[type="text"], input[type="date"] {
+      padding:10px; border:1px solid #ddd; border-radius:10px; font-size:14px; width: 180px; max-width: 100%;
+    }
+    .small { width: 120px; }
+    .wide { width: 260px; }
+    button {
+      padding:10px 12px; border:1px solid #ddd; border-radius:10px; background:#111; color:#fff; font-weight:600;
+    }
+    button.secondary { background:#fff; color:#111; }
+    button.danger { background:#b00020; }
+    .muted { color:#666; font-size: 12px; }
+    .grid {
+      display:grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    @media (max-width: 760px) {
+      .grid { grid-template-columns: 1fr; }
+      input[type="number"], input[type="text"], input[type="date"] { width: 100%; }
+    }
+    table { width:100%; border-collapse: collapse; font-size: 13px; }
+    th, td { border-bottom:1px solid #eee; padding:8px 6px; text-align:left; }
+    th { background:#fafafa; }
+    .pill { display:inline-block; padding:2px 8px; border:1px solid #ddd; border-radius:999px; font-size:12px; }
+    .right { text-align:right; }
+    .totals { font-size:14px; }
+    .totals b { font-size: 16px; }
+    .print-only { display:none; }
+    @media print {
+      body { background:#fff; margin:0; }
+      .no-print { display:none !important; }
+      .print-only { display:block; }
+      .card { border:none; padding:0; margin:0; }
+      h1 { font-size: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="no-print">
+    <h1>⛽ Piloto: Control de Ventas (Combustible)</h1>
+    <div class="muted">Guarda datos en este teléfono (localStorage). Si borrás datos del navegador, se pierde.</div>
+  </div>
+
+  <div class="card no-print">
+    <h2>1) Fecha del cierre</h2>
+    <div class="row">
+      <label>Fecha</label>
+      <input id="fecha" type="date" />
+      <button class="secondary" onclick="setHoy()">Poner hoy</button>
+    </div>
+    <div class="muted">Recomendado: la ponés vos (manual). Podés usar “Poner hoy” si querés.</div>
+  </div>
+
+  <div class="card no-print">
+    <h2>2) Precios del día</h2>
+    <div class="row">
+      <label>Diésel (L)</label><input id="precio_diesel" type="number" step="0.01" />
+      <label>Regular (L)</label><input id="precio_regular" type="number" step="0.01" />
+      <label>Súper (L)</label><input id="precio_super" type="number" step="0.01" />
+      <button class="secondary" onclick="guardarPrecios()">Guardar precios</button>
+    </div>
+    <div class="muted">Estos precios se guardan como “configuración”, pero el sistema también los guarda dentro del recibo del día para no alterar el histórico.</div>
+  </div>
+
+  <div class="card no-print">
+    <h2>3) Lecturas del día</h2>
+    <div class="row">
+      <label><input id="use_d1" type="checkbox" checked onchange="renderLecturas()" /> Dispensador 1</label>
+      <label><input id="use_d2" type="checkbox" checked onchange="renderLecturas()" /> Dispensador 2</label>
+      <button class="secondary" onclick="cargarUltimas()">Cargar últimas lecturas (referencia)</button>
+    </div>
+    <div class="muted">Si un dispensador está malo, desmarcalo. Solo se calcula lo seleccionado.</div>
+    <div id="lecturasContainer" style="margin-top:10px;"></div>
+  </div>
+
+  <div class="card no-print">
+    <h2>4) Egresos / Ingresos / Crédito</h2>
+
+    <div class="grid">
+      <div>
+        <div class="row" style="justify-content:space-between;">
+          <div><span class="pill">Egresos (gastos)</span></div>
+          <button class="secondary" onclick="addItem('egresos')">+ Agregar</button>
+        </div>
+        <div id="egresosList"></div>
+        <div class="muted">Ej: comida, compras, etc. (sale efectivo de caja)</div>
+      </div>
+
+      <div>
+        <div class="row" style="justify-content:space-between;">
+          <div><span class="pill">Ingresos/Pagos</span></div>
+          <button class="secondary" onclick="addItem('ingresos')">+ Agregar</button>
+        </div>
+        <div id="ingresosList"></div>
+        <div class="muted">Ej: pago de deuda (entra efectivo a caja)</div>
+      </div>
+    </div>
+
+    <div style="margin-top:14px;">
+      <div class="row" style="justify-content:space-between;">
+        <div><span class="pill">Crédito de combustible (fiado del día)</span></div>
+        <button class="secondary" onclick="addItem('credito')">+ Agregar</button>
+      </div>
+      <div id="creditoList"></div>
+      <div class="muted">Venta del día que NO entró en efectivo (se resta del efectivo a entregar).</div>
+    </div>
+  </div>
+
+  <div class="card no-print">
+    <h2>5) Resumen</h2>
+    <div id="resumen"></div>
+    <div class="row" style="margin-top:10px;">
+      <button onclick="guardarDia()">Guardar en Historial</button>
+      <button class="secondary" onclick="window.print()">Imprimir</button>
+      <button class="danger" onclick="resetLecturasDeHoy()">Limpiar lecturas de hoy</button>
+    </div>
+    <div class="muted">“Guardar” registra el día y actualiza automáticamente las “últimas lecturas” para el próximo día (solo de dispensadores seleccionados).</div>
+  </div>
+
+  <div class="card no-print">
+    <h2>6) Historial</h2>
+    <div id="historial"></div>
+    <div class="row" style="margin-top:10px;">
+      <button class="secondary" onclick="exportarJSON()">Exportar (JSON)</button>
+      <button class="danger" onclick="borrarTodo()">Borrar TODO</button>
+    </div>
+    <div class="muted">Exportar te saca un archivo de respaldo (texto) que podés enviarte por WhatsApp/correo.</div>
+  </div>
+
+  <!-- SECCIÓN PARA IMPRESIÓN (se rellena con el último resumen calculado o el día abierto del historial) -->
+  <div class="print-only">
+    <div id="printArea"></div>
+  </div>
+
+<script>
+/* =========================
+   Helpers y estado
+========================= */
+const STORAGE_KEY = "gasolinera_piloto_v1";
+
+function money(n){
+  const x = Number(n||0);
+  return "L " + x.toLocaleString("es-HN", {minimumFractionDigits:2, maximumFractionDigits:2});
+}
+function num(n){ return Number(n||0); }
+
+function defaultState(){
+  return {
+    config: {
+      precios: { diesel: 0, regular: 0, super: 0 },
+      ultimasLecturas: {} // key -> number
+    },
+    historial: [] // {id, fecha, ...}
+  };
+}
+
+function loadState(){
+  try{
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if(!raw) return defaultState();
+    const st = JSON.parse(raw);
+    return Object.assign(defaultState(), st);
+  }catch(e){
+    return defaultState();
+  }
+}
+function saveState(st){
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(st));
+}
+
+let state = loadState();
+
+// Catálogo de lecturas
+const combustibles = [
+  {key:"diesel", label:"Diésel"},
+  {key:"regular", label:"Regular"},
+  {key:"super", label:"Súper"},
+];
+
+function keyLectura(dispensador, lado, combKey){
+  return `D${dispensador}_L${lado}_${combKey}`; // ejemplo: D1_LA_diesel
+}
+
+function setHoy(){
+  const d = new Date();
+  const iso = d.toISOString().slice(0,10);
+  document.getElementById("fecha").value = iso;
+}
+
+function init(){
+  // fecha por defecto vacía; si querés “hoy” por defecto, descomentá:
+  // setHoy();
+
+  // cargar precios config
+  document.getElementById("precio_diesel").value = state.config.precios.diesel ?? 0;
+  document.getElementById("precio_regular").value = state.config.precios.regular ?? 0;
+  document.getElementById("precio_super").value = state.config.precios.super ?? 0;
+
+  renderLecturas();
+  renderLists();
+  renderResumen();
+  renderHistorial();
+}
+
+function guardarPrecios(){
+  state.config.precios.diesel = num(document.getElementById("precio_diesel").value);
+  state.config.precios.regular = num(document.getElementById("precio_regular").value);
+  state.config.precios.super = num(document.getElementById("precio_super").value);
+  saveState(state);
+  alert("Precios guardados.");
+  renderResumen();
+}
+
+/* =========================
+   Lecturas UI
+========================= */
+let lecturasDeHoy = {}; // key -> number (solo de hoy)
+let listas = {
+  egresos: [],  // {concepto, monto}
+  ingresos: [], // {concepto, monto}
+  credito: []   // {concepto, monto}
+};
+
+function cargarUltimas(){
+  // Solo muestra en placeholders (no cambia valores actuales)
+  renderLecturas(true);
+}
+
+function renderLecturas(showLastAsHint=false){
+  const useD1 = document.getElementById("use_d1").checked;
+  const useD2 = document.getElementById("use_d2").checked;
+  const cont = document.getElementById("lecturasContainer");
+  cont.innerHTML = "";
+
+  const dispensadores = [];
+  if(useD1) dispensadores.push(1);
+  if(useD2) dispensadores.push(2);
+
+  if(dispensadores.length === 0){
+    cont.innerHTML = `<div class="muted">Seleccioná al menos un dispensador.</div>`;
+    renderResumen();
+    return;
+  }
+
+  for(const d of dispensadores){
+    const card = document.createElement("div");
+    card.className = "card";
+    card.innerHTML = `<h3 style="margin:0 0 8px; font-size:14px;">Dispensador ${d}</h3>`;
+    const table = document.createElement("table");
+    table.innerHTML = `
+      <thead>
+        <tr>
+          <th>Lado</th>
+          <th>Combustible</th>
+          <th class="right">Lectura hoy</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    `;
+    const tb = table.querySelector("tbody");
+
+    for(const lado of ["A","B"]){
+      for(const c of combustibles){
+        const k = keyLectura(d, lado, c.key);
+        const last = num(state.config.ultimasLecturas[k] ?? 0);
+        const val = (k in lecturasDeHoy) ? lecturasDeHoy[k] : "";
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${lado}</td>
+          <td>${c.label}</td>
+          <td class="right">
+            <input
+              type="number" step="0.01"
+              class="small"
+              value="${val}"
+              placeholder="${showLastAsHint ? "Últ: " + last : ""}"
+              oninput="onLecturaChange('${k}', this.value)"
+            />
+          </td>
+        `;
+        tb.appendChild(tr);
+      }
+    }
+
+    card.appendChild(table);
+    cont.appendChild(card);
+  }
+
+  renderResumen();
+}
+
+function onLecturaChange(key, value){
+  const v = value === "" ? "" : num(value);
+  if(v === "") delete lecturasDeHoy[key];
+  else lecturasDeHoy[key] = v;
+  renderResumen();
+}
+
+function resetLecturasDeHoy(){
+  lecturasDeHoy = {};
+  renderLecturas();
+}
+
+/* =========================
+   Listas (egresos/ingresos/credito)
+========================= */
+function addItem(tipo){
+  listas[tipo].push({concepto:"", monto:0});
+  renderLists();
+  renderResumen();
+}
+
+function removeItem(tipo, idx){
+  listas[tipo].splice(idx, 1);
+  renderLists();
+  renderResumen();
+}
+
+function onItemChange(tipo, idx, field, value){
+  if(field === "monto") listas[tipo][idx][field] = num(value);
+  else listas[tipo][idx][field] = value;
+  renderResumen();
+}
+
+function renderLists(){
+  renderList("egresos", "egresosList");
+  renderList("ingresos", "ingresosList");
+  renderList("credito", "creditoList");
+}
+
+function renderList(tipo, containerId){
+  const el = document.getElementById(containerId);
+  el.innerHTML = "";
+  const arr = listas[tipo];
+
+  if(arr.length === 0){
+    el.innerHTML = `<div class="muted">Sin registros.</div>`;
+    return;
+  }
+
+  const table = document.createElement("table");
+  table.innerHTML = `
+    <thead>
+      <tr>
+        <th>Concepto</th>
+        <th class="right">Monto</th>
+        <th class="right">Acción</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  `;
+  const tb = table.querySelector("tbody");
+
+  arr.forEach((it, idx) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td><input class="wide" type="text" value="${escapeHtml(it.concepto)}" oninput="onItemChange('${tipo}', ${idx}, 'concepto', this.value)" placeholder="Ej: Juan / comida / pago deuda" /></td>
+      <td class="right"><input class="small" type="number" step="0.01" value="${num(it.monto)}" oninput="onItemChange('${tipo}', ${idx}, 'monto', this.value)" /></td>
+      <td class="right"><button class="secondary" onclick="removeItem('${tipo}', ${idx})">Quitar</button></td>
+    `;
+    tb.appendChild(tr);
+  });
+
+  table.appendChild(tb);
+  el.appendChild(table);
+}
+
+function escapeHtml(s){
+  return String(s||"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
+}
+
+/* =========================
+   Cálculos y resumen
+========================= */
+function getPreciosActuales(){
+  return {
+    diesel: num(document.getElementById("precio_diesel").value),
+    regular: num(document.getElementById("precio_regular").value),
+    super: num(document.getElementById("precio_super").value),
+  };
+}
+
+function calc(){
+  const useD1 = document.getElementById("use_d1").checked;
+  const useD2 = document.getElementById("use_d2").checked;
+  const usados = [];
+  if(useD1) usados.push(1);
+  if(useD2) usados.push(2);
+
+  const precios = getPreciosActuales();
+
+  let detalles = [];
+  let totalLitros = {diesel:0, regular:0, super:0};
+  let totalDinero = {diesel:0, regular:0, super:0};
+
+  for(const d of usados){
+    for(const lado of ["A","B"]){
+      for(const c of combustibles){
+        const k = keyLectura(d, lado, c.key);
+        const lecturaHoy = lecturasDeHoy[k];
+        if(lecturaHoy === undefined) continue; // si no la metió, no se calcula
+        const base = num(state.config.ultimasLecturas[k] ?? 0);
+        const diff = num(lecturaHoy) - base;
+        const litros = diff >= 0 ? diff : diff; // permitimos negativo para detectar error (se marca abajo)
+        const dinero = litros * num(precios[c.key]);
+
+        detalles.push({
+          dispensador: d, lado, combustible: c.key, combustibleLabel: c.label,
+          base, lecturaHoy: num(lecturaHoy), litros, precio: num(precios[c.key]), dinero,
+          key: k
+        });
+
+        totalLitros[c.key] += (litros > 0 ? litros : 0);
+        totalDinero[c.key] += (litros > 0 ? dinero : 0);
+      }
+    }
+  }
+
+  const totalVendido = totalDinero.diesel + totalDinero.regular + totalDinero.super;
+
+  const sumList = (arr) => arr.reduce((a,it)=>a+num(it.monto),0);
+  const egresos = sumList(listas.egresos);
+  const ingresos = sumList(listas.ingresos);
+  const credito = sumList(listas.credito);
+
+  const efectivo = totalVendido - egresos - credito + ingresos;
+
+  return {
+    usados,
+    precios,
+    detalles,
+    totalLitros,
+    totalDinero,
+    totalVendido,
+    egresos,
+    ingresos,
+    credito,
+    efectivo
+  };
+}
+
+function renderResumen(){
+  const r = calc();
+  const el = document.getElementById("resumen");
+
+  // Alertas simples
+  const negativos = r.detalles.filter(x => x.litros < 0);
+  let warn = "";
+  if(negativos.length){
+    warn = `<div style="padding:10px;border:1px solid #f0c; border-radius:10px; margin:8px 0; background:#fff5fb;">
+      <b>Ojo:</b> Hay lecturas con diferencia negativa. Revisá esos números antes de guardar.
+    </div>`;
+  }
+
+  el.innerHTML = `
+    ${warn}
+    <div class="grid">
+      <div class="card">
+        <div class="muted">Total vendido (combustible)</div>
+        <div class="totals"><b>${money(r.totalVendido)}</b></div>
+        <div class="muted">Diésel: ${money(r.totalDinero.diesel)} | Regular: ${money(r.totalDinero.regular)} | Súper: ${money(r.totalDinero.super)}</div>
+      </div>
+      <div class="card">
+        <div class="muted">Efectivo a entregar</div>
+        <div class="totals"><b>${money(r.efectivo)}</b></div>
+        <div class="muted">Fórmula: vendido − egresos − crédito + ingresos</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <table>
+        <tbody>
+          <tr><th>Egresos</th><td class="right">${money(r.egresos)}</td></tr>
+          <tr><th>Ingresos/Pagos</th><td class="right">${money(r.ingresos)}</td></tr>
+          <tr><th>Crédito de combustible</th><td class="right">${money(r.credito)}</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <div class="muted">Detalle de lecturas ingresadas (solo lo que llenaste)</div>
+      ${renderDetalleTabla(r.detalles)}
+    </div>
+  `;
+
+  // Para impresión (si el usuario toca imprimir sin guardar)
+  const fecha = document.getElementById("fecha").value || "(sin fecha)";
+  document.getElementById("printArea").innerHTML = buildPrintHTML({fecha, ...r}, null);
+}
+
+function renderDetalleTabla(detalles){
+  if(detalles.length === 0) return `<div class="muted" style="margin-top:8px;">Aún no ingresaste lecturas.</div>`;
+  const rows = detalles.map(x => `
+    <tr>
+      <td>D${x.dispensador}</td>
+      <td>${x.lado}</td>
+      <td>${x.combustibleLabel}</td>
+      <td class="right">${x.base}</td>
+      <td class="right">${x.lecturaHoy}</td>
+      <td class="right">${x.litros.toFixed(2)}</td>
+      <td class="right">${money(x.dinero)}</td>
+    </tr>
+  `).join("");
+  return `
+    <table>
+      <thead>
+        <tr>
+          <th>Disp.</th><th>Lado</th><th>Comb.</th>
+          <th class="right">Base</th><th class="right">Hoy</th>
+          <th class="right">Litros</th><th class="right">Dinero</th>
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
+  `;
+}
+
+/* =========================
+   Guardar día (historial) + actualizar bases
+========================= */
+function guardarDia(){
+  const fecha = document.getElementById("fecha").value;
+  if(!fecha){
+    alert("Poné la fecha del cierre.");
+    return;
+  }
+
+  const r = calc();
+  if(r.usados.length === 0){
+    alert("Seleccioná al menos un dispensador.");
+    return;
+  }
+
+  // Validación ligera: si hay diferencias negativas, avisar antes de guardar
+  const negativos = r.detalles.filter(x => x.litros < 0);
+  if(negativos.length){
+    const ok = confirm("Hay diferencias negativas (posible error de lectura). ¿Querés guardar de todos modos?");
+    if(!ok) return;
+  }
+
+  // Crear recibo
+  const recibo = {
+    id: cryptoRandomId(),
+    fecha,
+    dispensadoresUsados: r.usados,
+    preciosDelDia: r.precios,
+    lecturasHoy: Object.assign({}, lecturasDeHoy),
+    basesUsadas: Object.fromEntries(r.detalles.map(d => [d.key, d.base])),
+    detalle: r.detalles,
+    listas: JSON.parse(JSON.stringify(listas)),
+    totales: {
+      totalVendido: r.totalVendido,
+      egresos: r.egresos,
+      ingresos: r.ingresos,
+      credito: r.credito,
+      efectivoAEntregar: r.efectivo,
+      totalLitros: r.totalLitros,
+      totalDinero: r.totalDinero
+    },
+    creadoEn: new Date().toISOString()
+  };
+
+  // Guardar en historial
+  state.historial.unshift(recibo);
+
+  // Actualizar base SOLO de los que se usaron y se llenaron hoy
+  for(const det of r.detalles){
+    // Solo actualizamos si el usuario metió lectura
+    state.config.ultimasLecturas[det.key] = det.lecturaHoy;
+  }
+
+  // Guardar también precios como config (opcional, útil)
+  state.config.precios = Object.assign({}, r.precios);
+
+  saveState(state);
+
+  // Reset para el siguiente día
+  lecturasDeHoy = {};
+  listas = {egresos:[], ingresos:[], credito:[]};
+
+  // refrescar UI
+  document.getElementById("precio_diesel").value = state.config.precios.diesel;
+  document.getElementById("precio_regular").value = state.config.precios.regular;
+  document.getElementById("precio_super").value = state.config.precios.super;
+
+  renderLecturas();
+  renderLists();
+  renderResumen();
+  renderHistorial();
+
+  alert("Día guardado en Historial y bases actualizadas.");
+}
+
+function cryptoRandomId(){
+  // id corto
+  return Math.random().toString(16).slice(2) + Date.now().toString(16);
+}
+
+/* =========================
+   Historial
+========================= */
+function renderHistorial(){
+  const el = document.getElementById("historial");
+  const h = state.historial;
+
+  if(!h.length){
+    el.innerHTML = `<div class="muted">Aún no hay días guardados.</div>`;
+    return;
+  }
+
+  const rows = h.slice(0, 50).map(rec => `
+    <tr>
+      <td>${rec.fecha}</td>
+      <td class="right">${money(rec.totales.totalVendido)}</td>
+      <td class="right">${money(rec.totales.efectivoAEntregar)}</td>
+      <td class="right">
+        <button class="secondary" onclick="abrirRecibo('${rec.id}')">Ver</button>
+        <button class="secondary" onclick="imprimirRecibo('${rec.id}')">Imprimir</button>
+      </td>
+    </tr>
+  `).join("");
+
+  el.innerHTML = `
+    <table>
+      <thead>
+        <tr>
+          <th>Fecha</th>
+          <th class="right">Total vendido</th>
+          <th class="right">Efectivo a entregar</th>
+          <th class="right">Acciones</th>
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <div class="muted">Mostrando hasta 50 registros (los más recientes).</div>
+  `;
+}
+
+function findRecibo(id){
+  return state.historial.find(x => x.id === id);
+}
+
+function abrirRecibo(id){
+  const rec = findRecibo(id);
+  if(!rec) return alert("No encontrado.");
+
+  // Mostrar en pantalla (modal simple con alert grande)
+  const html = buildPrintHTML({
+    fecha: rec.fecha,
+    usados: rec.dispensadoresUsados,
+    precios: rec.preciosDelDia,
+    detalles: rec.detalle,
+    egresos: sumList(rec.listas.egresos),
+    ingresos: sumList(rec.listas.ingresos),
+    credito: sumList(rec.listas.credito),
+    totalVendido: rec.totales.totalVendido,
+    efectivo: rec.totales.efectivoAEntregar
+  }, rec);
+
+  // Inyectar en printArea también
+  document.getElementById("printArea").innerHTML = html;
+
+  // Mostrar preview simple
+  const w = window.open("", "_blank");
+  w.document.write(`<html><head><title>Recibo ${rec.fecha}</title>${document.querySelector("style").outerHTML}</head><body>${html}</body></html>`);
+  w.document.close();
+}
+
+function imprimirRecibo(id){
+  const rec = findRecibo(id);
+  if(!rec) return alert("No encontrado.");
+  const html = buildPrintHTML({
+    fecha: rec.fecha,
+    usados: rec.dispensadoresUsados,
+    precios: rec.preciosDelDia,
+    detalles: rec.detalle,
+    egresos: sumList(rec.listas.egresos),
+    ingresos: sumList(rec.listas.ingresos),
+    credito: sumList(rec.listas.credito),
+    totalVendido: rec.totales.totalVendido,
+    efectivo: rec.totales.efectivoAEntregar
+  }, rec);
+
+  document.getElementById("printArea").innerHTML = html;
+  window.print();
+}
+
+function sumList(arr){ return (arr||[]).reduce((a,it)=>a+num(it.monto),0); }
+
+function buildPrintHTML(r, rec){
+  // r puede venir de calc() o del historial
+  const precios = r.precios || getPreciosActuales();
+  const detalles = r.detalles || [];
+  const fecha = r.fecha || document.getElementById("fecha").value || "(sin fecha)";
+
+  const egList = rec?.listas?.egresos || listas.egresos;
+  const inList = rec?.listas?.ingresos || listas.ingresos;
+  const crList = rec?.listas?.credito || listas.credito;
+
+  const listHTML = (title, arr) => {
+    if(!arr || arr.length === 0) return `<div class="muted">${title}: (sin registros)</div>`;
+    const rows = arr.map(x=>`<tr><td>${escapeHtml(x.concepto||"")}</td><td class="right">${money(x.monto)}</td></tr>`).join("");
+    return `
+      <div style="margin-top:10px;">
+        <b>${title}</b>
+        <table>
+          <thead><tr><th>Detalle</th><th class="right">Monto</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>
+    `;
+  };
+
+  const detalleTabla = renderDetalleTabla(detalles);
+
+  return `
+    <div class="card">
+      <h1>Recibo - Control de Combustible</h1>
+      <div><b>Fecha:</b> ${fecha}</div>
+      <div style="margin-top:6px;"><b>Precios del día:</b>
+        Diésel ${money(precios.diesel)} | Regular ${money(precios.regular)} | Súper ${money(precios.super)}
+      </div>
+
+      <hr style="margin:12px 0; border:none; border-top:1px solid #eee;" />
+
+      <div><b>Total vendido (combustible):</b> ${money(r.totalVendido ?? 0)}</div>
+      <div><b>Egresos:</b> ${money(r.egresos ?? 0)}</div>
+      <div><b>Crédito de combustible:</b> ${money(r.credito ?? 0)}</div>
+      <div><b>Ingresos/Pagos:</b> ${money(r.ingresos ?? 0)}</div>
+      <div style="margin-top:8px; font-size:16px;"><b>Efectivo a entregar:</b> ${money(r.efectivo ?? 0)}</div>
+
+      ${listHTML("Egresos (detalle)", egList)}
+      ${listHTML("Ingresos/Pagos (detalle)", inList)}
+      ${listHTML("Crédito de combustible (detalle)", crList)}
+
+      <div style="margin-top:12px;">
+        <b>Lecturas y cálculo</b>
+        ${detalleTabla}
+      </div>
+
+      <div class="muted" style="margin-top:10px;">Generado por la app piloto (local).</div>
+    </div>
+  `;
+}
+
+/* =========================
+   Export / Reset
+========================= */
+function exportarJSON(){
+  const data = JSON.stringify(state, null, 2);
+  const blob = new Blob([data], {type:"application/json"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "respaldo_gasolinera.json";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+function borrarTodo(){
+  const ok = confirm("Esto borra TODA la información (historial, precios y bases). ¿Seguro?");
+  if(!ok) return;
+  localStorage.removeItem(STORAGE_KEY);
+  state = defaultState();
+  lecturasDeHoy = {};
+  listas = {egresos:[], ingresos:[], credito:[]};
+  init();
+  alert("Datos borrados.");
+}
+
+// Render resumen cuando cambian precios en inputs
+["precio_diesel","precio_regular","precio_super","fecha"].forEach(id=>{
+  const el = document.getElementById(id);
+  if(el) el.addEventListener("input", () => renderResumen());
+});
+
+init();
+</script>
+</body>
+</html>
